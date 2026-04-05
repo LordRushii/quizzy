@@ -5,10 +5,14 @@ import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { generateQuizOrFlashcard } from "@/lib/groq";
 import PDFParser from "pdf2json";
 import mammoth from "mammoth";
+import { ConvexHttpClient } from "convex/browser";
+import { api } from "@/convex/_generated/api";
 
 export type ActionResult =
   | { success: true }
   | { success: false; error: string };
+
+const convex = new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
 
 function extractPDFText(buffer: Buffer): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -58,6 +62,18 @@ export async function generateContent(formData: FormData): Promise<ActionResult>
 
   try {
     const result = await generateQuizOrFlashcard(finalContent.trim(), mode, 10);
+    
+    let topicName = notesText.trim().split("\n")[0].substring(0, 40) || "Study Session";
+    if (file && file.name) {
+      topicName = file.name;
+    }
+
+    await convex.mutation(api.history.saveHistory, {
+      topic: topicName,
+      mode: mode,
+      data: result.items as any,
+    });
+
     const encoded = encodeURIComponent(JSON.stringify(result.items));
 
     if (mode === "quiz") {
